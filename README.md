@@ -35,7 +35,7 @@ For a site published under **/blog/**, the third command maps **/blog/about/** t
 
 Copy linkcheck.py to your repository root. After the build, add these steps to a job that has checked out the site and generated dist.
 
-    - uses: actions/setup-python@v5
+    - uses: actions/setup-python@v7
       with:
         python-version: '3.12'
     - name: Check internal links
