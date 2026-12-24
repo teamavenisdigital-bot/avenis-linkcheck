@@ -45,13 +45,39 @@ class Page(HTMLParser):
                 self.links.append((self.getpos()[0], fields[key].strip()))
 
 
-def audit(root, base_path="/"):
+def origin_key(url):
+    """Return the HTTP(S) origin as scheme, hostname and effective port."""
+    if url.scheme not in ("http", "https") or not url.hostname:
+        return None
+    port = url.port
+    if port is None:
+        port = 443 if url.scheme == "https" else 80
+    return url.scheme, url.hostname, port
+
+
+def parse_origin(value):
+    """Validate the optional deployment origin (not a full site URL)."""
+    try:
+        url = urlsplit(value)
+        key = origin_key(url)
+        if (key is None or url.path not in ("", "/") or
+                any(c in value for c in "?#\\") or
+                any(c.isspace() or ord(c) < 32 for c in value) or
+                url.username is not None or url.password is not None):
+            raise ValueError
+    except ValueError:
+        raise ValueError("Use an HTTP(S) origin such as https://example.org") from None
+    return url.scheme + "://" + url.netloc, key
+
+
+def audit(root, base_path="/", *, origin=None):
     if not base_path.startswith("/") or any(c in base_path for c in "?#%\\") or any(
         part in (".", "..") for part in base_path.split("/")
     ):
         raise ValueError("Use a plain absolute path such as /docs/")
     prefix = "/" + "/".join(filter(None, base_path.split("/")))
     prefix = prefix.rstrip("/") + "/"
+    origin_url, expected_origin = parse_origin(origin) if origin is not None else ("", None)
     files = {p.relative_to(root).as_posix(): p for p in root.rglob("*")
              if p.is_file() and not p.is_symlink() and p.resolve().is_relative_to(root.resolve())}
     pages = {name: Page(path.read_text(encoding="utf-8-sig"))
@@ -60,9 +86,12 @@ def audit(root, base_path="/"):
     for name, page in pages.items():
         for line, ref in page.links:
             try:
-                base = urljoin(quote(prefix + name), page.base or "")
+                base = urljoin(origin_url + quote(prefix + name), page.base or "")
                 url = urlsplit(urljoin(base, ref))
-                if url.scheme or url.netloc:
+                if expected_origin is None:
+                    if url.scheme or url.netloc:
+                        continue
+                elif origin_key(url) != expected_origin:
                     continue
                 path = unquote(url.path)
                 if path == prefix.rstrip("/"):
@@ -93,9 +122,10 @@ def main():
     parser.add_argument("directory", type=Path)
     parser.add_argument("--json", action="store_true")
     parser.add_argument("--base-path", default="/", help="Deployment prefix, e.g. /docs/")
+    parser.add_argument("--origin", help="Check absolute URLs on this HTTP(S) origin, e.g. https://example.org")
     args = parser.parse_args()
     try:
-        report = audit(args.directory.resolve(), args.base_path)
+        report = audit(args.directory.resolve(), args.base_path, origin=args.origin)
     except (OSError, ValueError) as error:
         parser.error(str(error))
     if not report["pages"]:

@@ -31,6 +31,16 @@ Change #prices to #plans and supply the two images. Run the same command again t
 
 For a site published under **/blog/**, the third command maps **/blog/about/** to **dist/about/index.html**. Paths outside the prefix are skipped. Use the default root when checking the entire domain.
 
+    python linkcheck.py dist --base-path /blog/ --origin https://example.org
+
+With `--origin`, absolute and protocol-relative URLs on that origin are checked
+against local files too: `https://example.org/blog/about/#team` checks the
+`team` anchor in `dist/about/index.html`. Other schemes, hosts, ports and
+paths outside the deployment prefix are skipped. Include a port in the origin
+if the site uses a non-default port; explicit default ports (443 for HTTPS,
+80 for HTTP) match the implicit default. Do not include a path in `--origin`
+(use `--base-path` for that). No network requests are made.
+
 ### GitHub Actions example
 
 Copy linkcheck.py to your repository root. After the build, add these steps to a job that has checked out the site and generated dist.
@@ -46,7 +56,7 @@ Exit codes are **0** for a clean scan, **1** for link issues and **2** for an in
 ## Coverage and limits
 
 - Checks local href, src, poster, srcset and imagesrcset URLs in UTF-8 HTML. Supports directory indexes, encoded spaces, query strings, IDs and named anchors.
-- Checks paths case-sensitively. Skips URLs with a scheme and protocol-relative URLs, including absolute links to the same domain.
+- Checks paths case-sensitively. By default, skips URLs with a scheme and protocol-relative URLs. Opt in to checking same-origin HTTP(S) URLs with `--origin`.
 - Does not execute JavaScript, parse CSS, validate image descriptors or simulate custom server rewrites. Check dynamic routes separately.
 
 ## Contributing
