@@ -1,9 +1,23 @@
-"""Offline link checks for a static site served from the domain root."""
+"""Offline link checks for a static site including subdirectory deployments."""
 import argparse
 import json
 from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import quote, unquote, urljoin, urlsplit
+
+
+def candidates(value):
+    """Read srcset URLs without splitting commas inside data URLs."""
+    while value:
+        parts = value.lstrip(", \t\n\r\f").split(None, 1)
+        if not parts:
+            return
+        url = parts[0]
+        value = parts[1] if len(parts) > 1 else ""
+        yield url.rstrip(",")
+        if not url.endswith(","):
+            # Skip the density or width descriptor.
+            value = value.partition(",")[2]
 
 
 class Page(HTMLParser):
@@ -22,12 +36,22 @@ class Page(HTMLParser):
             self.anchors.add(fields.get("name"))
         if tag == "base" and self.base is None:
             self.base = fields.get("href")
+        if tag in ("img", "source", "link"):
+            key = "imagesrcset" if tag == "link" else "srcset"
+            for url in candidates(fields.get(key) or ""):
+                self.links.append((self.getpos()[0], url))
         for key in ("src", "href", "poster"):
             if tag != "base" and fields.get(key):
                 self.links.append((self.getpos()[0], fields[key].strip()))
 
 
-def audit(root):
+def audit(root, base_path="/"):
+    if not base_path.startswith("/") or any(c in base_path for c in "?#%\\") or any(
+        part in (".", "..") for part in base_path.split("/")
+    ):
+        raise ValueError("Use a plain absolute path such as /docs/")
+    prefix = "/" + "/".join(filter(None, base_path.split("/")))
+    prefix = prefix.rstrip("/") + "/"
     files = {p.relative_to(root).as_posix(): p for p in root.rglob("*")
              if p.is_file() and not p.is_symlink() and p.resolve().is_relative_to(root.resolve())}
     pages = {name: Page(path.read_text(encoding="utf-8-sig"))
@@ -36,11 +60,16 @@ def audit(root):
     for name, page in pages.items():
         for line, ref in page.links:
             try:
-                base = urljoin("/" + quote(name), page.base or "")
+                base = urljoin(quote(prefix + name), page.base or "")
                 url = urlsplit(urljoin(base, ref))
                 if url.scheme or url.netloc:
                     continue
-                target = unquote(url.path).lstrip("/")
+                path = unquote(url.path)
+                if path == prefix.rstrip("/"):
+                    path = prefix
+                if not path.startswith(prefix):
+                    continue  # Another site on the same host.
+                target = path[len(prefix):]
                 if not target or target.endswith("/"):
                     target += "index.html"
                 elif target not in files and target + "/index.html" in files:
@@ -63,10 +92,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path)
     parser.add_argument("--json", action="store_true")
+    parser.add_argument("--base-path", default="/", help="Deployment prefix, e.g. /docs/")
     args = parser.parse_args()
     try:
-        report = audit(args.directory.resolve())
-    except (OSError, UnicodeError) as error:
+        report = audit(args.directory.resolve(), args.base_path)
+    except (OSError, ValueError) as error:
         parser.error(str(error))
     if not report["pages"]:
         parser.error("No HTML pages found. Check your build directory.")
