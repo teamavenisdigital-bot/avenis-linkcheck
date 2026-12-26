@@ -19,7 +19,7 @@ Run **python linkcheck.py demo** from the parent directory. You should see three
     index.html:2  missing anchor  '#prices'
     index.html:3  missing file  'hero.jpg'
     index.html:3  missing file  'hero-large.jpg'
-    1 pages checked, 3 issues
+    1 page checked, 3 issues
 
 Change #prices to #plans and supply the two images. Run the same command again to confirm a clean scan.
 
