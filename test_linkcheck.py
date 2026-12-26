@@ -25,6 +25,40 @@ class LinkTests(unittest.TestCase):
     def test_anchor(self):
         self.assertEqual(self.check_site('<a href="/#pricing">')[0]["reason"], "missing anchor")
 
+    def test_cli_summary_counts(self):
+        import json
+        import subprocess
+        import sys
+
+        cli = Path(__file__).with_name("linkcheck.py")
+        for pages in (1, 2):
+            for issues in (0, 1, 2):
+                with self.subTest(pages=pages, issues=issues), tempfile.TemporaryDirectory() as folder:
+                    root = Path(folder)
+                    links = "".join(f'<a href="missing-{i}.html">link</a>' for i in range(issues))
+                    (root / "index.html").write_text(links, encoding="utf-8")
+                    if pages == 2:
+                        (root / "other.html").write_text("<p>Other</p>", encoding="utf-8")
+                    cmd = [sys.executable, str(cli), folder]
+                    expected_code = int(bool(issues))
+                    result = subprocess.run(cmd, capture_output=True, text=True)
+                    self.assertEqual(result.returncode, expected_code)
+                    self.assertEqual(result.stderr, "")
+                    page_word = "page" if pages == 1 else "pages"
+                    issue_word = "issue" if issues == 1 else "issues"
+                    self.assertEqual(result.stdout.splitlines()[-1],
+                                     f"{pages} {page_word} checked, {issues} {issue_word}")
+
+                    result = subprocess.run(cmd + ["--json"], capture_output=True, text=True)
+                    self.assertEqual(result.returncode, expected_code)
+                    self.assertEqual(result.stderr, "")
+                    self.assertEqual(json.loads(result.stdout), {
+                        "pages": pages,
+                        "issues": [dict(file="index.html", line=1,
+                                        link=f"missing-{i}.html", reason="missing file")
+                                   for i in range(issues)],
+                    })
+
     def test_directory(self):
         self.assertEqual(self.check_site('<a href="/docs#faq"><div id="faq">'), [])
 

@@ -105,7 +105,10 @@ def main():
     else:
         for item in report["issues"]:
             print("{file}:{line}  {reason}  {link!r}".format(**item))
-        print(f"{report['pages']} pages checked, {len(report['issues'])} issues")
+        pages = report["pages"]
+        issues = len(report["issues"])
+        print(f"{pages} {'page' if pages == 1 else 'pages'} checked, "
+              f"{issues} {'issue' if issues == 1 else 'issues'}")
     return int(bool(report["issues"]))
 
 
